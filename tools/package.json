@@ -1,0 +1,55 @@
+{
+  "name": "zero-trust-implementation",
+  "version": "1.0.0",
+  "description": "Zero Trust Implementation Project - Comprehensive guide and tools",
+  "main": "index.js",
+  "scripts": {
+    "start": "node examples/zero-trust-api-gateway.js",
+    "test": "jest",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "deploy": "bash tools/automated-deployment.sh",
+    "compliance-check": "bash examples/device-compliance-check.sh",
+    "docs:serve": "mkdocs serve",
+    "docs:build": "mkdocs build"
+  },
+  "keywords": [
+    "zero-trust",
+    "security",
+    "network-security",
+    "identity",
+    "access-control",
+    "micro-segmentation"
+  ],
+  "author": "Your Organization",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "express-rate-limit": "^7.1.5",
+    "helmet": "^7.1.0",
+    "cors": "^2.8.5",
+    "bcrypt": "^5.1.1",
+    "axios": "^1.6.2",
+    "dotenv": "^16.3.1"
+  },
+  "devDependencies": {
+    "jest": "^29.7.0",
+    "eslint": "^8.56.0",
+    "prettier": "^3.1.1",
+    "@types/node": "^20.10.6"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=9.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourorg/zero-trust-implementation.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yourorg/zero-trust-implementation/issues"
+  },
+  "homepage": "https://github.com/yourorg/zero-trust-implementation#readme"
+}
+

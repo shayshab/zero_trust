@@ -1,0 +1,413 @@
+# Zero Trust Network Segmentation Configuration
+# Example micro-segmentation policies for Kubernetes/containerized environments
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: production
+  labels:
+    environment: production
+    security-tier: high
+
+---
+# Network Policy for Web Tier
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-tier-policy
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      tier: web
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Allow ingress from load balancer
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: ingress-nginx
+    - podSelector:
+        matchLabels:
+          app: load-balancer
+    ports:
+    - protocol: TCP
+      port: 80
+    - protocol: TCP
+      port: 443
+  # Allow ingress from other web pods
+  - from:
+    - podSelector:
+        matchLabels:
+          tier: web
+    ports:
+    - protocol: TCP
+      port: 8080
+  egress:
+  # Allow egress to application tier
+  - to:
+    - podSelector:
+        matchLabels:
+          tier: application
+    ports:
+    - protocol: TCP
+      port: 8080
+  # Allow egress to cache tier
+  - to:
+    - podSelector:
+        matchLabels:
+          tier: cache
+    ports:
+    - protocol: TCP
+      port: 6379
+  # Allow DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    - podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - protocol: UDP
+      port: 53
+  # Allow NTP
+  - to:
+    - podSelector:
+        matchLabels:
+          app: ntp
+    ports:
+    - protocol: UDP
+      port: 123
+
+---
+# Network Policy for Application Tier
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: application-tier-policy
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      tier: application
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Allow ingress from web tier
+  - from:
+    - podSelector:
+        matchLabels:
+          tier: web
+    ports:
+    - protocol: TCP
+      port: 8080
+  # Allow ingress from other application pods
+  - from:
+    - podSelector:
+        matchLabels:
+          tier: application
+    ports:
+    - protocol: TCP
+      port: 8080
+  egress:
+  # Allow egress to database tier
+  - to:
+    - podSelector:
+        matchLabels:
+          tier: database
+    ports:
+    - protocol: TCP
+      port: 3306
+    - protocol: TCP
+      port: 5432
+  # Allow egress to cache tier
+  - to:
+    - podSelector:
+        matchLabels:
+          tier: cache
+    ports:
+    - protocol: TCP
+      port: 6379
+  # Allow DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    - podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - protocol: UDP
+      port: 53
+
+---
+# Network Policy for Database Tier
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-tier-policy
+  namespace: production
+spec:
+  podSelector:
+    matchLabels:
+      tier: database
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Only allow ingress from application tier
+  - from:
+    - podSelector:
+        matchLabels:
+          tier: application
+    ports:
+    - protocol: TCP
+      port: 3306
+    - protocol: TCP
+      port: 5432
+  # Allow ingress from database backup service
+  - from:
+    - podSelector:
+        matchLabels:
+          app: backup-service
+    ports:
+    - protocol: TCP
+      port: 3306
+      port: 5432
+  egress:
+  # Allow egress to database replicas
+  - to:
+    - podSelector:
+        matchLabels:
+          tier: database
+    ports:
+    - protocol: TCP
+      port: 3306
+      port: 5432
+  # Allow DNS
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    - podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - protocol: UDP
+      port: 53
+
+---
+# Istio Service Mesh Configuration for mTLS
+apiVersion: security.istio.io/v1beta1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: production
+spec:
+  mtls:
+    mode: STRICT
+
+---
+# Authorization Policy for API Access
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: api-access-policy
+  namespace: production
+spec:
+  selector:
+    matchLabels:
+      app: api-server
+  action: ALLOW
+  rules:
+  # Allow access from authenticated users
+  - from:
+    - source:
+        requestPrincipals: ["*"]
+    to:
+    - operation:
+        methods: ["GET", "POST", "PUT", "DELETE"]
+    when:
+    - key: request.auth.claims[groups]
+      values: ["developers", "admins"]
+  
+  # Allow specific service-to-service communication
+  - from:
+    - source:
+        principals: ["cluster.local/ns/production/sa/api-client"]
+    to:
+    - operation:
+        methods: ["GET", "POST"]
+
+---
+# Service Mesh Traffic Policy
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: api-virtual-service
+  namespace: production
+spec:
+  hosts:
+  - api.example.com
+  http:
+  - match:
+    - headers:
+        x-user-id:
+          regex: ".*"
+    route:
+    - destination:
+        host: api-server
+        port:
+          number: 8080
+      weight: 100
+    timeout: 30s
+    retries:
+      attempts: 3
+      perTryTimeout: 10s
+
+---
+# Destination Rule with mTLS
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: api-destination-rule
+  namespace: production
+spec:
+  host: api-server
+  trafficPolicy:
+    tls:
+      mode: ISTIO_MUTUAL
+    loadBalancer:
+      simple: LEAST_CONN
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 10
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 2
+    outlierDetection:
+      consecutiveErrors: 3
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+
+---
+# Calico Network Policy (Alternative)
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: zero-trust-policy
+  namespace: production
+spec:
+  selector: all()
+  types:
+  - Ingress
+  - Egress
+  ingress:
+  # Deny all by default
+  - action: Deny
+  egress:
+  # Deny all by default
+  - action: Deny
+
+---
+# Example: Allow specific traffic
+apiVersion: projectcalico.org/v3
+kind: NetworkPolicy
+metadata:
+  name: allow-web-to-app
+  namespace: production
+spec:
+  selector: tier == 'web'
+  types:
+  - Egress
+  egress:
+  - action: Allow
+    protocol: TCP
+    destination:
+      selector: tier == 'application'
+    destination:
+      ports:
+      - 8080
+
+---
+# NSX-T Micro-segmentation Policy
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nsx-security-policy
+  namespace: production
+data:
+  policy.yaml: |
+    display_name: "Zero Trust Security Policy"
+    category: "Application"
+    rules:
+      - display_name: "Allow Web to App"
+        source_groups: ["WEB_TIER"]
+        destination_groups: ["APP_TIER"]
+        services: ["HTTP", "HTTPS"]
+        action: "ALLOW"
+        logged: true
+        profiles: ["ANY"]
+        
+      - display_name: "Allow App to DB"
+        source_groups: ["APP_TIER"]
+        destination_groups: ["DB_TIER"]
+        services: ["MYSQL", "POSTGRES"]
+        action: "ALLOW"
+        logged: true
+        profiles: ["ANY"]
+        
+      - display_name: "Block All Other"
+        action: "DROP"
+        logged: true
+
+---
+# Cilium Network Policy (eBPF-based)
+apiVersion: "cilium.io/v2"
+kind: CiliumNetworkPolicy
+metadata:
+  name: "zero-trust-policy"
+  namespace: production
+spec:
+  endpointSelector:
+    matchLabels:
+      tier: web
+  ingress:
+  - fromEndpoints:
+    - matchLabels:
+        tier: load-balancer
+    toPorts:
+    - ports:
+      - port: "80"
+        protocol: TCP
+      - port: "443"
+        protocol: TCP
+  - fromEndpoints:
+    - matchLabels:
+        tier: web
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        tier: application
+    toPorts:
+    - ports:
+      - port: "8080"
+        protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        tier: cache
+    toPorts:
+    - ports:
+      - port: "6379"
+        protocol: TCP
+
