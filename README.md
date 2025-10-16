@@ -145,22 +145,8 @@ Zero Trust is a security model based on the principle of "never trust, always ve
 - **User Experience**: Seamless access with minimal friction
 - **Cost**: Reduced security incidents and operational overhead
 
-## 🤝 Contributing
+## 🤝 Author
+Shayshab Azad
 
-This is an educational project. Feel free to adapt and extend it for your organization's needs.
 
-## 📄 License
-
-MIT License - Use freely for educational and commercial purposes.
-
-## 🔗 Additional Resources
-
-- [NIST Zero Trust Architecture](https://www.nist.gov/publications/zero-trust-architecture)
-- [CISA Zero Trust Maturity Model](https://www.cisa.gov/zero-trust-maturity-model)
-- [Google BeyondCorp](https://cloud.google.com/beyondcorp)
-
----
-
-**Last Updated**: December 2024
-**Version**: 1.0.0
 
